@@ -1,0 +1,102 @@
+FUNCTION_BLOCK "FB_PressGPC"
+TITLE = Generalized predictive pressure controller (matrix form, gains computed offline)
+{ S7_Optimized_Access := 'TRUE' }
+AUTHOR : chad416
+VERSION : 0.6
+//  GPC (Clarke, Mohtadi, Tuffs 1987) on the CARIMA model A dy = B du, called every 100 ms.
+//  The matrix part is done offline by xtrude.polygpc.gpc_law: the first row k1 of
+//  (G'G + lambda I)^-1 G' is folded with the free-response matrices into
+//     du(k) = Kr r - sum GY[i] yf(k-i) - sum GU[j] du(k-1-j)
+//  so the PLC does one dot product per call and holds no matrix.
+//  - yf: the reading through a first-order filter (pole Fa). The filter is part of the
+//    prediction model, so the law stays offset-free.
+//  - Saturation: the increment is clipped to the rate and range limits and the APPLIED
+//    increment goes into the history (no QP; the prediction stays consistent with what
+//    the drive got).
+//  - Ff: feedforward added after the controller (e.g. the recipe preload of FB_PressStartup);
+//    the history keeps only the controller's own share.
+//  - Coefficients: python -m xtrude.pipeline writes them to a DATA_BLOCK "PressCtrlParams".
+//  - Float64 reference: xtrude.polygpc.GPCRuntime (tests/test_gpc_scl.py checks both agree).
+   VAR_INPUT
+      Enable : Bool;   // FALSE: Out := TrackValue, histories track (bumpless start)
+      Setpoint : Real;   // bar
+      Pv : Real;   // bar
+      Ff : Real;   // rpm
+      TrackValue : Real;   // rpm
+      OutLo : Real := 2.0;   // rpm
+      OutHi : Real := 30.0;   // rpm
+      RateMax : Real := 0.2;   // rpm per call (drive ramp 2 rpm/s at 100 ms)
+   END_VAR
+
+   VAR_OUTPUT
+      Out : Real;   // screw speed setpoint, rpm
+      AtLimit : Bool;
+   END_VAR
+
+   VAR
+      nY : Int;   // number of GY coefficients (<= 8)
+      nU : Int;   // number of GU coefficients (<= 8)
+      Kr : Real;
+      Fa : Real;   // measurement filter pole, 0 = no filter
+      GY : Array[0..7] of Real;
+      GU : Array[0..7] of Real;
+      hY : Array[0..7] of Real;   // yf(k-i)
+      hDu : Array[0..7] of Real;   // applied du(k-1-j)
+      sYf : Real;
+      sUc : Real;   // controller share of the last output (Out - Ff)
+      sOutPrev : Real;
+   END_VAR
+
+   VAR_TEMP
+      i : Int;
+      tDu : Real;
+      tV : Real;
+      tU : Real;
+   END_VAR
+
+
+BEGIN
+	REGION Track
+	    IF NOT #Enable THEN
+	        #sYf := #Pv;
+	        FOR #i := 0 TO 7 DO
+	            #hY[#i] := #Pv;
+	            #hDu[#i] := 0.0;
+	        END_FOR;
+	        #sUc := #TrackValue - #Ff;
+	        #sOutPrev := #TrackValue;
+	        #Out := #TrackValue;
+	        #AtLimit := FALSE;
+	        RETURN;
+	    END_IF;
+	END_REGION
+
+	REGION Law
+	    #sYf := #Fa * #sYf + (1.0 - #Fa) * #Pv;
+	    FOR #i := 0 TO 6 DO
+	        #hY[7 - #i] := #hY[6 - #i];
+	    END_FOR;
+	    #hY[0] := #sYf;
+	    #tDu := #Kr * #Setpoint;
+	    FOR #i := 0 TO 7 DO
+	        IF #i < #nY THEN
+	            #tDu := #tDu - #GY[#i] * #hY[#i];
+	        END_IF;
+	        IF #i < #nU THEN
+	            #tDu := #tDu - #GU[#i] * #hDu[#i];
+	        END_IF;
+	    END_FOR;
+	    #tV := #sUc + #tDu + #Ff;
+	    #tU := LIMIT(MN := #sOutPrev - #RateMax, IN := #tV, MX := #sOutPrev + #RateMax);
+	    #tU := LIMIT(MN := #OutLo, IN := #tU, MX := #OutHi);
+	    #AtLimit := #tU <> #tV;
+	    // applied increment into the history
+	    FOR #i := 0 TO 6 DO
+	        #hDu[7 - #i] := #hDu[6 - #i];
+	    END_FOR;
+	    #hDu[0] := (#tU - #Ff) - #sUc;
+	    #sUc := #tU - #Ff;
+	    #sOutPrev := #tU;
+	    #Out := #tU;
+	END_REGION
+END_FUNCTION_BLOCK

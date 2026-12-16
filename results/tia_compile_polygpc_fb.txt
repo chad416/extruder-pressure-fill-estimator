@@ -1,0 +1,34 @@
+﻿generated FB_PressureRST
+generated FB_PressGPC
+COMPILE Success  errors=0  warnings=0
+  Information  PLC_1  
+    Information  Safety  Compile safety program 'Safety Administration'.
+    Success  Program blocks  
+      Success  Main (OB1)  Block was successfully compiled.
+      Success  System blocks  
+        Success  STEP 7 Safety  
+          Success  F_SystemInfo_DB (DB30001)  Block was successfully compiled.
+          Success  RTG1SysInfo (DB30000)  Block was successfully compiled.
+          Success  RTG1SysInfo (DB30000)  Block was successfully compiled.
+          Success  F_SystemInfo_DB (DB30001)  Block was successfully compiled.
+          Success  Compiler blocks  
+            Success  FOB_RTG1_GCTX_DB (DB30007)  Block was successfully compiled.
+            Success  FB1_C_GCTX_DB (DB30008)  Block was successfully compiled.
+            Success  SPLIT_FOB_1_1 (FC32769)  Block was successfully compiled.
+            Success  FOB_GLOBAL_1 (FC32767)  Block was successfully compiled.
+            Success  FB1_C (FB32768)  Block was successfully compiled.
+            Success  DB1_C (DB30002)  Block was successfully compiled.
+            Success  FB32769_IDB_C (DB30003)  Block was successfully compiled.
+            Success  FB32770_IDB_C (DB30004)  Block was successfully compiled.
+            Success  FB32771_IDB_C (DB30005)  Block was successfully compiled.
+            Success  FB32772_IDB_C (DB30006)  Block was successfully compiled.
+      Success  Main_Safety_RTG1 (FB1)  Block was successfully compiled.
+      Success  FB_PressureRST (FB2)  Block was successfully compiled.
+      Success  FB_PressGPC (FB3)  Block was successfully compiled.
+      Success  Main_Safety_RTG1_DB (DB1)  Block was successfully compiled.
+      Success  FOB_RTG1 (OB123)  Block was successfully compiled.
+    Information  Consistency check  Consistency check for safety program 'Safety Administration'.
+      Information  F-runtime group 1  Consistency check for F-runtime group 'F-runtime group 1'.
+  Success    Compiling finished (errors: 0; warnings: 0)
+project: C:\TIA_xtrude\xtrude_20261216_132955\xtrude_20261216_132955.ap18
+

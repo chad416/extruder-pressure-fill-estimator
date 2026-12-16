@@ -1,5 +1,43 @@
 # extruder-pressure-fill-estimator
 
+## Polynomial and matrix pressure control (v0.6.0)
+
+The task: replace the conventional PID (with saturation and anti-windup) on the head
+pressure with a polynomial or matrix-based controller that tracks the setpoint better.
+Deliver it as TIA Portal code that fits the cycle time, with documentation of the method
+and the code, and with modelling and data processing as easy-to-use Python. Each part of
+the task and the file that delivers it:
+
+| Part of the task | Delivered by |
+|---|---|
+| Existing loop: PID with saturation and anti-windup | `src/xtrude/polygpc.py` `PIDCompactRuntime` (PID_Compact as modelled here: conditional integration, output limits); in the PLC, `PID_Compact` itself in `plc/tia/PressCtrl_OB.scl` (Method 0) |
+| Polynomial method | Pole placement through the Diophantine equation, RST with observer anti-windup: `xtrude.polygpc.design_poly`, PLC block `plc/FB_PressureRST.scl` |
+| Matrix method | GPC in matrix form, gains folded offline so the PLC does one dot product: `xtrude.polygpc.design_gpc`, PLC block `plc/FB_PressGPC.scl` |
+| Better pressure response and setpoint tracking | `results/controllers.md` (`scripts/compare_controllers.py`): steps, start-up, viscosity 0.7/1.0/1.4, late batch, actuator travel, Ms, model error. Where they do not win is stated |
+| TIA Portal implementation | `plc/FB_PressureRST.scl`, `plc/FB_PressGPC.scl`, `plc/tia/PressCtrlParams.scl`, `plc/tia/PressCtrl_OB.scl` (method selection, OB30 at 100 ms). TIA V18 compile on an S7-1517F, 0 errors and 0 warnings: `results/tia_compile_polygpc.txt` (`scripts/tia_polygpc.ps1`) |
+| Within the cycle time | `results/cycle_ops.md`: worst case 122 Real operations per call (RST) and 44 (GPC), at most 41 µs at CPU 1513 datasheet times. Not measured on a PLC (no PLCSIM run) |
+| Methodology and code description | [docs/METHODOLOGY.md](docs/METHODOLOGY.md): model, identification, polynomial equations, GPC matrices, anti-windup, sample time, SCL structure |
+| Modelling and data processing in Python, easy to use | `python -m xtrude.pipeline --log plant_log.csv --method poly` (or `gpc`, `both`): reads the 1 s log (Time, PressAct, PressSP, RevAct, CalAct, BatchNum; `;` or `,`; decimal comma), segments it, fits a closed-loop ARX per recipe with an excitation check, designs, simulates against the PID and writes the PLC parameter DB, a plot and a report. Demo: `results/pipeline_demo/` |
+
+**Results** (simulator, viscosity factor 1.0, 4 seeds, every parameter assumed; from
+`results/controllers.md`):
+
+| Controller | Step 20→24 bar: rise / settle ±5 %, s | Step overshoot, % | Start-up settle ±10 %, s | Start-up peak, bar | Late batch outside ±10 % | Speed travel in the step, rpm | Ms (true plant) |
+|---|---|---|---|---|---|---|---|
+| PID (plant tuning) | 10.1 / 15.9 | 0.0 | 16.3 | 32.3 | 16.2 % | 6.9 | 1.09 |
+| PID retuned (SIMC, same model) | 2.6 / 4.0 | 1.5 | 7.7 | 32.7 | 6.8 % | 10.5 | 1.17 |
+| Polynomial (RST) | 4.6 / 6.1 | 1.1 | 4.9 | 25.4 | 5.1 % | 3.8 | 1.37 |
+| GPC | 3.5 / 5.1 | 3.4 | 6.3 | 29.3 | 6.2 % | 7.8 | 1.43 |
+
+- Both new controllers beat the plant's PID tuning on every response measure.
+- **Where they do not win:** a PI retuned from the same identified model still has the
+  fastest setpoint step (IAE 9.2 against 14.2 polynomial and 12.8 GPC bar·s). The
+  polynomial controller wins start-up, late batch and actuator travel (2.8× less than the
+  retuned PI). GPC is the most sensitive to model error: 13 % overshoot with a drive twice
+  as slow as assumed.
+
+![Setpoint step and start-up: plant PID, retuned PID, polynomial RST, GPC](docs/img/controllers.png)
+
 ## Batch-fed roller-die unit: the short version
 
 Simulation of the twin-screw roller-die unit a public thesis describes [T1]. Every parameter is assumed, and every number below comes from the results file named in that line.
@@ -155,7 +193,10 @@ The V&V plan is in [DOSSIER §11](DOSSIER.md).
 | `src/xtrude/zero_check.py` | Run-out zero check of the pressure transducer: two first-order filters and a timer, no sample buffer |
 | `src/xtrude/learned.py` | Ridge and MLP estimators on torque/power/rpm (topic-3 literal) and on all signals |
 | `src/xtrude/scl.py` | Translator that runs the SCL in Python with float32 Real and counts operations |
-| `plc/FB_*.scl` | `FB_PressurePID`, `FB_PressureRST`, `FB_FillEKF`, `FB_PressureSupervisor` |
+| `src/xtrude/polygpc.py` | ARX identification, PID_Compact model, SIMC PI, polynomial RST and GPC designs under one robustness rule |
+| `src/xtrude/pipeline.py` | Log → model → designs → PLC parameter DB, plot and report (`python -m xtrude.pipeline`) |
+| `src/xtrude/compare.py` | Setpoint-step, start-up and late-batch scenarios on the batch-fed unit |
+| `plc/FB_*.scl` | `FB_PressurePID`, `FB_PressureRST`, `FB_PressGPC`, `FB_FillEKF`, `FB_PressureSupervisor`, `FB_PressStartup` |
 | `plc/tia/` | OB30 (100 ms), DBs, generated `FC_LoadParams` |
 | `scripts/run_study.py` | Whole study → `results/`, `docs/img/` |
 | `scripts/aoa.py` | Trade study → `results/aoa.md` |
@@ -176,12 +217,17 @@ python scripts/fit_from_logs.py --demo          # log fit on a simulated 8-batch
 python scripts/fit_from_logs.py plant_log.csv   # the same on a real 1 s export
 python scripts/startup_scl_check.py # PLC block in closed loop, about 3 minutes
 python scripts/hero_startup.py
+python -m xtrude.pipeline --demo --method both --out results/pipeline_demo
+python -m xtrude.pipeline --log plant_log.csv --method poly --out out/
+python scripts/compare_controllers.py   # PID / polynomial / GPC, about 10 minutes (--quick)
+python scripts/cycle_ops.py
 ```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\tia_build.ps1 -OutDir C:\TIA_xtrude
 powershell -ExecutionPolicy Bypass -File scripts\tia_ob30.ps1  -Project <path.ap18>
 powershell -ExecutionPolicy Bypass -File scripts\tia_startup.ps1   # FB_PressStartup + PID_Compact on an S7-1517F
+powershell -ExecutionPolicy Bypass -File scripts\tia_polygpc.ps1   # RST + GPC + PID_Compact, method selection, on an S7-1517F
 powershell -ExecutionPolicy Bypass -File scripts\tia_screenshot.ps1 -Project <path.ap18> -Block FB_PressureRST -Out docs\img\tia_FB_PressureRST.png
 ```
 

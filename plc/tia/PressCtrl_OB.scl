@@ -1,0 +1,166 @@
+// TIA Portal only (S7-1517F). Built by scripts/tia_polygpc.ps1:
+// 1. scripts/tia_build.ps1 -Blocks FB_PressureRST,FB_PressGPC: generate ../FB_*.scl.
+// 2. scripts/tia_ob30.ps1: generate PressCtrlParams.scl (written by python -m xtrude.pipeline)
+//    and this file; "Cyclic_Pressure" becomes OB30 at 100 ms.
+// "PressCtrl" runs the plant's PID_Compact (Method 0, the existing loop), the polynomial RST
+// (Method 1) or the GPC (Method 2) on the same signals. The two new blocks track the output in
+// use while they are not selected, so a method change is bumpless. The coefficients are copied
+// from "PressCtrlParams" on the first call and on a rising edge of Reload.
+// PID_Compact scaling (assumed): Output 100 % = NMax rpm.
+
+DATA_BLOCK "PressIO"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Pbar : Real;   // head pressure, bar
+      PSp : Real := 20.0;   // bar
+      Ff : Real;   // rpm, optional feedforward (e.g. the recipe preload of FB_PressStartup)
+      Auto : Bool;   // FALSE: manual at ManualSpeed (filling), every controller tracks
+      ManualSpeed : Real := 16.0;   // rpm
+      Reload : Bool;   // rising edge: copy the coefficients again
+      NSet : Real;   // rpm, screw speed setpoint to the drive
+      AtLimit : Bool;
+      MethodActive : Int;
+   END_VAR
+
+BEGIN
+
+END_DATA_BLOCK
+
+FUNCTION_BLOCK "PressCtrl"
+TITLE = PID_Compact, polynomial RST or GPC, selected by PressCtrlParams.Method
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      NMin : Real := 2.0;   // rpm
+      NMax : Real := 30.0;   // rpm
+      RateMax : Real := 0.2;   // rpm per call: the drive ramp, 2 rpm/s at 100 ms
+      PidGain : Real := 0.14;   // rpm/bar, the plant's PI
+      PidTi : Real := 3.5;   // s
+   END_VAR
+
+   VAR
+      iRST : "FB_PressureRST";
+      iGPC : "FB_PressGPC";
+      iPid : PID_Compact;
+      sInit : Bool;
+      sReloadPrev : Bool;
+      sMode : Int := 3;   // PID_Compact.Mode is InOut: 3 = automatic
+      sOut : Real;
+   END_VAR
+
+   VAR_TEMP
+      i : Int;
+      tLoad : Bool;
+      tModeAct : Bool;
+      tMethod : Int;
+   END_VAR
+
+
+BEGIN
+	REGION Load
+	    #tLoad := NOT #sInit OR ("PressIO".Reload AND NOT #sReloadPrev);
+	    #sReloadPrev := "PressIO".Reload;
+	    #tModeAct := NOT #sInit;
+	    IF #tLoad THEN
+	        #iRST.nR := "PressCtrlParams".nR;
+	        #iRST.nS := "PressCtrlParams".nS;
+	        #iRST.nT := "PressCtrlParams".nT;
+	        #iRST.nAo := "PressCtrlParams".nAo;
+	        FOR #i := 0 TO 7 DO
+	            #iRST.R[#i] := "PressCtrlParams".R[#i];
+	            #iRST.S[#i] := "PressCtrlParams".S[#i];
+	            #iRST.T[#i] := "PressCtrlParams".T[#i];
+	            #iRST.Ao[#i] := "PressCtrlParams".Ao[#i];
+	            #iGPC.GY[#i] := "PressCtrlParams".GY[#i];
+	            #iGPC.GU[#i] := "PressCtrlParams".GU[#i];
+	        END_FOR;
+	        FOR #i := 0 TO 2 DO
+	            #iRST.Bm[#i] := "PressCtrlParams".Bm[#i];
+	            #iRST.Am[#i] := "PressCtrlParams".Am[#i];
+	        END_FOR;
+	        #iGPC.nY := "PressCtrlParams".nY;
+	        #iGPC.nU := "PressCtrlParams".nU;
+	        #iGPC.Kr := "PressCtrlParams".Kr;
+	        #iGPC.Fa := "PressCtrlParams".Fa;
+	    END_IF;
+	    IF NOT #sInit THEN
+	        // the plant PI, tuned by hand (not by PID_Compact's own tuning)
+	        #iPid.Config.InputPerOn := FALSE;
+	        #iPid.Config.InputUpperLimit := 400.0;
+	        #iPid.Config.InputLowerLimit := -10.0;
+	        #iPid.Config.OutputUpperLimit := 100.0;
+	        #iPid.Config.OutputLowerLimit := 100.0 * #NMin / #NMax;
+	        #iPid.Retain.CtrlParams.Gain := 100.0 * #PidGain / #NMax;
+	        #iPid.Retain.CtrlParams.Ti := #PidTi;
+	        #iPid.Retain.CtrlParams.Td := 0.0;
+	        #iPid.Retain.CtrlParams.Cycle := 0.1;
+	        #sOut := #NMin;
+	        #sInit := TRUE;
+	    END_IF;
+	END_REGION
+
+	REGION Control
+	    #tMethod := "PressCtrlParams".Method;
+	    IF NOT "PressIO".Auto THEN
+	        #tMethod := -1;   // manual: everything tracks the manual speed
+	    END_IF;
+	    #iRST(Enable := #tMethod = 1,
+	          Setpoint := "PressIO".PSp,
+	          Pv := "PressIO".Pbar,
+	          Ff := "PressIO".Ff,
+	          TrackValue := #sOut,
+	          OutLo := #NMin,
+	          OutHi := #NMax,
+	          RateMax := #RateMax);
+	    #iGPC(Enable := #tMethod = 2,
+	          Setpoint := "PressIO".PSp,
+	          Pv := "PressIO".Pbar,
+	          Ff := "PressIO".Ff,
+	          TrackValue := #sOut,
+	          OutLo := #NMin,
+	          OutHi := #NMax,
+	          RateMax := #RateMax);
+	    #iPid(Setpoint := "PressIO".PSp,
+	          Input := "PressIO".Pbar,
+	          Disturbance := 100.0 * "PressIO".Ff / #NMax,
+	          ManualEnable := #tMethod <> 0,
+	          ManualValue := 100.0 * #sOut / #NMax,
+	          Mode := #sMode,
+	          ModeActivate := #tModeAct);
+	    IF #tMethod = 1 THEN
+	        #sOut := #iRST.Out;
+	        "PressIO".AtLimit := #iRST.AtLimit;
+	    ELSIF #tMethod = 2 THEN
+	        #sOut := #iGPC.Out;
+	        "PressIO".AtLimit := #iGPC.AtLimit;
+	    ELSIF #tMethod = 0 THEN
+	        #sOut := #NMax * #iPid.Output / 100.0;
+	        "PressIO".AtLimit := FALSE;
+	    ELSE
+	        #sOut := "PressIO".ManualSpeed;
+	        "PressIO".AtLimit := FALSE;
+	    END_IF;
+	    "PressIO".NSet := #sOut;
+	    "PressIO".MethodActive := #tMethod;
+	END_REGION
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "iPressCtrl"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+"PressCtrl"
+
+BEGIN
+
+END_DATA_BLOCK
+
+ORGANIZATION_BLOCK "Cyclic_Pressure"
+TITLE = Head-pressure controller, every 100 ms
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+
+BEGIN
+	"iPressCtrl"();
+END_ORGANIZATION_BLOCK

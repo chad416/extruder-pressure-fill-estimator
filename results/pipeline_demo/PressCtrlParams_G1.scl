@@ -1,0 +1,66 @@
+// Written by python -m xtrude.pipeline. Coefficients for FB_PressureRST (polynomial) and
+// FB_PressGPC (matrix). Copied into the instance DBs by "PressCtrl" on the first call.
+// Model: K = 4.902 bar/rpm, tau = 1.057 s, theta = 0 s, ARX fit 87.8 %, excitation: ok.
+DATA_BLOCK "PressCtrlParams"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Method : Int := 1;   // 0 PID_Compact only, 1 polynomial, 2 GPC
+      nR : Int;
+      nS : Int;
+      nT : Int;
+      nAo : Int;
+      R : Array[0..7] of Real;
+      S : Array[0..7] of Real;
+      T : Array[0..7] of Real;
+      Ao : Array[0..7] of Real;
+      Bm : Array[0..2] of Real;
+      Am : Array[0..2] of Real;
+      nY : Int;
+      nU : Int;
+      Kr : Real;
+      Fa : Real;
+      GY : Array[0..7] of Real;
+      GU : Array[0..7] of Real;
+   END_VAR
+
+BEGIN
+   nR := 3;
+   nS := 3;
+   nT := 5;
+   nAo := 3;
+   R[0] := 0.0329546101;
+   R[1] := -0.0238657503;
+   R[2] := -0.0323911492;
+   R[3] := 0.0244292112;
+   S[0] := 1.0;
+   S[1] := -2.52319079;
+   S[2] := 2.12391038;
+   S[3] := -0.600719587;
+   T[0] := 12.4650299;
+   T[1] := -52.9794436;
+   T[2] := 90.124167;
+   T[3] := -76.7016027;
+   T[4] := 32.6584782;
+   T[5] := -5.56550189;
+   Ao[0] := 1.0;
+   Ao[1] := -1.8;
+   Ao[2] := 1.08;
+   Ao[3] := -0.216;
+   Bm[0] := 0.0154710907;
+   Am[0] := 1.0;
+   Am[1] := -1.75123432;
+   Am[2] := 0.766705412;
+   nY := 4;
+   nU := 2;
+   Kr := 0.0132286435;
+   Fa := 0.778800783;
+   GY[0] := 0.575964804;
+   GY[1] := -1.25083832;
+   GY[2] := 0.917600879;
+   GY[3] := -0.229498718;
+   GU[0] := 0.00333826252;
+   GU[1] := 0.0;
+
+END_DATA_BLOCK

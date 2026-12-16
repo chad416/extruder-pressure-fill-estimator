@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.6.0 (16 Dec 2026)
+
+- **Polynomial and matrix pressure control** for the batch-fed roller-die unit, with the
+  PID_Compact-style PI as the baseline. Method in `docs/METHODOLOGY.md`.
+  - `src/xtrude/polygpc.py`: closed-loop ARX(1,2,nk) identification with exact conversion to
+    first order plus dead time, PID_Compact model (conditional-integration anti-windup), SIMC
+    PI, polynomial RST by pole placement (Diophantine equation, integrator, Nyquist roll-off,
+    observer anti-windup), and GPC in matrix form folded into three short gain vectors.
+  - One design rule for all: Ms <= 1.6, Ms <= 2.0 at gain x1.5 and /1.5, noise to speed <= 0.25
+    rpm/bar above the screw ripple; then the lowest load IAE.
+  - `python -m xtrude.pipeline --log plant_log.csv --method poly|gpc|both` (or `--demo`): log →
+    per-recipe model with an excitation check → designs → simulation against the PI → PLC
+    parameter DB (`PressCtrlParams_<group>.scl`), plot and report. Demo in `results/pipeline_demo/`.
+  - `plc/FB_PressGPC.scl` (new): one filter and one dot product per call, rate and range
+    clipping, applied increment in the history. `plc/tia/PressCtrl_OB.scl`: PID_Compact,
+    `FB_PressureRST` and `FB_PressGPC` as multi-instances, selected by `PressCtrlParams.Method`,
+    bumpless. TIA V18 compile on an S7-1517F: `results/tia_compile_polygpc.txt`
+    (`scripts/tia_polygpc.ps1`).
+  - `scripts/cycle_ops.py` → `results/cycle_ops.md`: worst case 122 Real operations per call
+    (RST) and 44 (GPC). Not measured on a PLC.
+  - `scripts/compare_controllers.py` → `results/controllers.md`, `docs/img/controllers.png`:
+    setpoint steps, start-up, viscosity 0.7/1.0/1.4, late batch, actuator travel, Ms, a
+    slower drive as model error. A PI retuned from the same model keeps the best setpoint
+    step; the polynomial controller wins start-up, late batch and actuator travel.
+  - `tests/test_polygpc.py`: ARX inversion, GPC offset-free and equal to its RST form, the SCL
+    block against the Python law with the rate limit active, pipeline smoke test.
+- `src/xtrude/demo_log.py`: the synthetic log generator moved out of `scripts/fit_from_logs.py`
+  (same output).
+- DOSSIER revision F: summary block, §8.6, decision D17.
+
 ## 0.5.0 (16 Dec 2026)
 
 - **Tuning from a log export:** `src/xtrude/logfit.py` and `scripts/fit_from_logs.py` read a

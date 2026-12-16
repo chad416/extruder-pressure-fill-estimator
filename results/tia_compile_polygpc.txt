@@ -1,0 +1,24 @@
+﻿generated PressCtrlParams
+generated PressCtrl_OB
+compile before export: Success errors=0 warnings=0
+  Information  PLC_1  
+    Information  Safety  Compile safety program 'Safety Administration'.
+    Success  Program blocks  
+      Success  Cyclic_Pressure (OB124)  Block was successfully compiled.
+      Success  PressCtrl (FB4)  Block was successfully compiled.
+    Information  Consistency check  Consistency check for safety program 'Safety Administration'.
+      Information    The safety program is already consistent and for this reason is not recompiled.
+  Success    Compiling finished (errors: 0; warnings: 0)
+generated OB attributes: Number=124 SecondaryType=ProgramCycle 
+import OK with ReadOnly=true: Cyclic_Pressure_OB30_ro-true.xml
+imported Cyclic_Pressure number=30 type=OB SecondaryType=CyclicInterrupt CyclicTime=100000 us
+COMPILE Success  errors=0  warnings=0
+  Information  PLC_1  
+    Information  Safety  Compile safety program 'Safety Administration'.
+    Success  Program blocks  
+      Success  Cyclic_Pressure (OB30)  Block was successfully compiled.
+    Information  Consistency check  Consistency check for safety program 'Safety Administration'.
+      Information    The safety program is already consistent and for this reason is not recompiled.
+  Success    Compiling finished (errors: 0; warnings: 0)
+project: C:\TIA_xtrude\xtrude_20261216_132955\xtrude_20261216_132955.ap18
+

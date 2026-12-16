@@ -1,11 +1,29 @@
 ---
 title: "Model-based head-pressure control and screw-fill estimation for a cold-feed rubber extruder"
-subtitle: "Systems engineering dossier (pre-baseline draft, revision E, 16 Dec 2026)"
+subtitle: "Systems engineering dossier (pre-baseline draft, revision F, 16 Dec 2026)"
 ---
 
 # Model-based head-pressure control and screw-fill estimation for a cold-feed rubber extruder
 
-**Systems engineering dossier.** Pre-baseline draft, revision E, 16 Dec 2026.
+**Systems engineering dossier.** Pre-baseline draft, revision F, 16 Dec 2026.
+
+**What revision F changed.** For the roller-die unit of §8.5, the PI is now compared with a
+polynomial and a matrix controller (§8.6, method in `docs/METHODOLOGY.md`).
+- `python -m xtrude.pipeline` goes from a 1 s log to a closed-loop ARX model per recipe
+  (with an excitation check), then to three designs under one robustness rule, and writes a
+  PLC parameter DB, a plot and a report.
+- Polynomial: RST by pole placement (Diophantine equation), observer anti-windup, reused
+  block `plc/FB_PressureRST.scl`.
+- Matrix: GPC with the gain row folded offline, new block `plc/FB_PressGPC.scl` (one dot
+  product per call, applied increment in the history as anti-windup).
+- Both blocks are selectable beside PID_Compact (`plc/tia/PressCtrl_OB.scl`). TIA V18 compile
+  on an S7-1517F: `results/tia_compile_polygpc.txt`. Operation counts:
+  `results/cycle_ops.md`. Not measured on a PLC.
+- Results: `results/controllers.md`. Both beat the plant's PI tuning. A PI retuned from the
+  same model keeps the fastest setpoint step; the polynomial controller wins start-up, late
+  batch and actuator travel.
+- Decision D17.
+
 
 **What revision E changed.** The roller-die unit of §8.5 gets the two pieces a plant trial needs.
 - Tuning from a plant log: `scripts/fit_from_logs.py` reads a 1 s log export (CSV or XLSX, the
@@ -646,6 +664,30 @@ PID_Compact has a setting that pre-assigns the integral part on the change to au
 mode, so the table may fit the existing block. Which block version and setting the plant
 uses is part of Q7, and it was not tried in TIA Portal here.
 
+### 8.6 Polynomial and matrix controllers for the roller-die unit (revision F)
+
+Method: `docs/METHODOLOGY.md`. Results: `results/controllers.md`, simulator, 4 seeds,
+viscosity factor 1.0 unless stated, one design from the synthetic log.
+
+| Controller | Step rise / settle, s | Step IAE, bar·s | Start-up settle, s | Start-up peak, bar | Late batch outside ±10 % | Step travel, rpm | Ms true plant | Ms drive ×2 |
+|---|---|---|---|---|---|---|---|---|
+| PID (plant tuning) | 10.1 / 15.9 | 18.5 | 16.3 | 32.3 | 16.2 % | 6.9 | 1.09 | 1.13 |
+| PID retuned (SIMC) | 2.6 / 4.0 | 9.2 | 7.7 | 32.7 | 6.8 % | 10.5 | 1.17 | 1.28 |
+| Polynomial (RST) | 4.6 / 6.1 | 14.2 | 4.9 | 25.4 | 5.1 % | 3.8 | 1.37 | 1.58 |
+| GPC | 3.5 / 5.1 | 12.8 | 6.3 | 29.3 | 6.2 % | 7.8 | 1.43 | 1.67 |
+
+- **Better than the plant's tuning:** both new controllers, on every response measure.
+- **Not better than a retuned PI on setpoint steps.** A PI tuned from the same model by SIMC
+  keeps the lowest step IAE.
+- **The polynomial controller's gain is elsewhere.**
+  - Start-up: settles 2.8 s faster than the retuned PI, with a 7 bar lower peak.
+  - It uses 2.8× less speed travel.
+  - It is the most consistent across viscosity factors 0.7–1.4.
+- **GPC sits in between.** It is the most sensitive to model error: 13 % step overshoot with a
+  drive twice as slow as assumed, and 13 % at viscosity 1.4.
+- **Identification from hand-overs is biased** at viscosities 0.7 and 1.4 (gain 56–68 % high,
+  `results/controllers.md`). The design rule tolerates a gain error of ×1.5 and /1.5.
+
 ---
 
 ## 9. Reliability, failure modes and the FMEA  ([W] ch. 34)
@@ -1011,6 +1053,7 @@ the smaller decisions. Each one is recorded here with its reason.
 | D14 | 23 Nov | Add the batch-fed twin-screw roller-die unit as a second plant case, as a structural model with assumed parameters | A public thesis [T1] describes this machine for the same control problem. A structural model shows which effects exist before any data is available | Fitting the thesis figures (they are normalised); a flow simulation of the screws |
 | D15 | 23 Nov | For that unit: keep the PI and add a recipe table (integrator start value, revolutions to full) and a hold while the screws are short; no gain scheduling | Peak 26–27 → 21 bar and settling 12 → 3–4 s with two numbers per recipe; the scheduled gain made the stiffest recipe worse (`results/tsrd.md`) | Gain scheduling from an ARX fit; a new controller structure |
 | D16 | 16 Dec | For that unit: tune from routine 1 s log exports (FOPDT fit at each hand-over, SIMC PI), and put the strategy into the PLC as a block in front of the existing PID_Compact instead of replacing it | The plant already logs these columns [T1], so no test signal or production stop is needed. A block that only writes the PID_Compact inputs leaves the plant's tuning and its manual mode untouched, and switches off completely | A step test on the running line; a new controller block replacing PID_Compact; correcting the gain bias to the simulator (it would hide a model error) |
+| D17 | 16 Dec | For that unit: offer a polynomial RST (pole placement) and a GPC as selectable alternatives beside PID_Compact, designed by one pipeline from the log under the same robustness rule as a retuned PI | All three meet the same margins on the same model, so the comparison is about structure, not tuning effort. The polynomial controller wins start-up and actuator travel; the retuned PI wins setpoint steps (`results/controllers.md`). A switch in the PLC lets the plant try each one without a new download | GPC with a QP for constraints (the PLC would need an iterative solver; clipping with the applied increment kept the cost at 44 Real operations); comparing only against the plant's current PI tuning (it would overstate the gain) |
 
 ---
 

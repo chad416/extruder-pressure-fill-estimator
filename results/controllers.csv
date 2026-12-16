@@ -1,0 +1,169 @@
+controller,case,metric,value
+PID (plant),step_0.7,rise,13.73
+PID (plant),step_0.7,overshoot,0
+PID (plant),step_0.7,settle,20.75
+PID (plant),step_0.7,iae,23.29
+PID (plant),step_0.7,travel,6.83
+PID (plant),start_0.7,Ts,17.45
+PID (plant),start_0.7,peak,30.76
+PID (plant),start_0.7,iae,125.7
+PID (plant),start_0.7,travel,16.75
+PID (plant),step_1.0,rise,10.07
+PID (plant),step_1.0,overshoot,0.04317
+PID (plant),step_1.0,settle,15.88
+PID (plant),step_1.0,iae,18.47
+PID (plant),step_1.0,travel,6.894
+PID (plant),start_1.0,Ts,16.25
+PID (plant),start_1.0,peak,32.31
+PID (plant),start_1.0,iae,127.4
+PID (plant),start_1.0,travel,17.13
+PID (plant),step_1.4,rise,6.45
+PID (plant),step_1.4,overshoot,0.09128
+PID (plant),step_1.4,settle,10.38
+PID (plant),step_1.4,iae,14.48
+PID (plant),step_1.4,travel,6.819
+PID (plant),start_1.4,Ts,15.25
+PID (plant),start_1.4,peak,33.9
+PID (plant),start_1.4,iae,130.2
+PID (plant),start_1.4,travel,17.56
+PID (plant),late,peak,34.37
+PID (plant),late,outside,16.21
+PID (plant),late,iae,846.1
+PID (plant),late,travel,152.9
+PID (plant),drive_x2,rise,8.975
+PID (plant),drive_x2,overshoot,0.04431
+PID (plant),drive_x2,settle,13.85
+PID (plant),drive_x2,iae,17.92
+PID (plant),drive_x2,travel,6.678
+PID (plant),Ms,0.7,1.059
+PID (plant),Ms,1.0,1.087
+PID (plant),Ms,1.4,1.092
+PID (plant),Ms_drive_x2,value,1.127
+PID (plant),Ms_model,value,1.093
+PID (plant),Ku,value,0.1537
+PID retuned,step_0.7,rise,3.875
+PID retuned,step_0.7,overshoot,0.4868
+PID retuned,step_0.7,settle,6.625
+PID retuned,step_0.7,iae,11.02
+PID retuned,step_0.7,travel,10.6
+PID retuned,start_0.7,Ts,8.475
+PID retuned,start_0.7,peak,30.97
+PID retuned,start_0.7,iae,63.22
+PID retuned,start_0.7,travel,25.43
+PID retuned,step_1.0,rise,2.575
+PID retuned,step_1.0,overshoot,1.49
+PID retuned,step_1.0,settle,3.95
+PID retuned,step_1.0,iae,9.22
+PID retuned,step_1.0,travel,10.52
+PID retuned,start_1.0,Ts,7.65
+PID retuned,start_1.0,peak,32.67
+PID retuned,start_1.0,iae,64.57
+PID retuned,start_1.0,travel,26.15
+PID retuned,step_1.4,rise,2.05
+PID retuned,step_1.4,overshoot,6.755
+PID retuned,step_1.4,settle,5.75
+PID retuned,step_1.4,iae,9.008
+PID retuned,step_1.4,travel,10.58
+PID retuned,start_1.4,Ts,6.925
+PID retuned,start_1.4,peak,34.88
+PID retuned,start_1.4,iae,69.63
+PID retuned,start_1.4,travel,27.99
+PID retuned,late,peak,33.67
+PID retuned,late,outside,6.808
+PID retuned,late,iae,483.3
+PID retuned,late,travel,242
+PID retuned,drive_x2,rise,2.575
+PID retuned,drive_x2,overshoot,9.338
+PID retuned,drive_x2,settle,7
+PID retuned,drive_x2,iae,10.14
+PID retuned,drive_x2,travel,10.33
+PID retuned,Ms,0.7,1.112
+PID retuned,Ms,1.0,1.166
+PID retuned,Ms,1.4,1.187
+PID retuned,Ms_drive_x2,value,1.281
+PID retuned,Ms_model,value,1.172
+PID retuned,Ku,value,0.2446
+Polynomial (RST),step_0.7,rise,5.7
+Polynomial (RST),step_0.7,overshoot,0.7269
+Polynomial (RST),step_0.7,settle,7.6
+Polynomial (RST),step_0.7,iae,15.8
+Polynomial (RST),step_0.7,travel,3.922
+Polynomial (RST),start_0.7,Ts,4.75
+Polynomial (RST),start_0.7,peak,24.86
+Polynomial (RST),start_0.7,iae,28.54
+Polynomial (RST),start_0.7,travel,9.339
+Polynomial (RST),step_1.0,rise,4.65
+Polynomial (RST),step_1.0,overshoot,1.101
+Polynomial (RST),step_1.0,settle,6.1
+Polynomial (RST),step_1.0,iae,14.24
+Polynomial (RST),step_1.0,travel,3.787
+Polynomial (RST),start_1.0,Ts,4.85
+Polynomial (RST),start_1.0,peak,25.45
+Polynomial (RST),start_1.0,iae,30.6
+Polynomial (RST),start_1.0,travel,9.681
+Polynomial (RST),step_1.4,rise,4
+Polynomial (RST),step_1.4,overshoot,1.9
+Polynomial (RST),step_1.4,settle,5.625
+Polynomial (RST),step_1.4,iae,13.31
+Polynomial (RST),step_1.4,travel,3.885
+Polynomial (RST),start_1.4,Ts,4.9
+Polynomial (RST),start_1.4,peak,25.78
+Polynomial (RST),start_1.4,iae,32.36
+Polynomial (RST),start_1.4,travel,10.06
+Polynomial (RST),late,peak,34.24
+Polynomial (RST),late,outside,5.076
+Polynomial (RST),late,iae,400.9
+Polynomial (RST),late,travel,71.87
+Polynomial (RST),drive_x2,rise,3.95
+Polynomial (RST),drive_x2,overshoot,2.054
+Polynomial (RST),drive_x2,settle,5.475
+Polynomial (RST),drive_x2,iae,13.54
+Polynomial (RST),drive_x2,travel,3.755
+Polynomial (RST),Ms,0.7,1.241
+Polynomial (RST),Ms,1.0,1.374
+Polynomial (RST),Ms,1.4,1.428
+Polynomial (RST),Ms_drive_x2,value,1.579
+Polynomial (RST),Ms_model,value,1.395
+Polynomial (RST),Ku,value,0.2314
+GPC,step_0.7,rise,4.375
+GPC,step_0.7,overshoot,0.3698
+GPC,step_0.7,settle,6.475
+GPC,step_0.7,iae,13.95
+GPC,step_0.7,travel,7.908
+GPC,start_0.7,Ts,6.375
+GPC,start_0.7,peak,28.08
+GPC,start_0.7,iae,42.77
+GPC,start_0.7,travel,15.25
+GPC,step_1.0,rise,3.525
+GPC,step_1.0,overshoot,3.445
+GPC,step_1.0,settle,5.075
+GPC,step_1.0,iae,12.83
+GPC,step_1.0,travel,7.846
+GPC,start_1.0,Ts,6.325
+GPC,start_1.0,peak,29.34
+GPC,start_1.0,iae,48.64
+GPC,start_1.0,travel,16
+GPC,step_1.4,rise,3.1
+GPC,step_1.4,overshoot,13.07
+GPC,step_1.4,settle,8.325
+GPC,step_1.4,iae,13.44
+GPC,step_1.4,travel,7.916
+GPC,start_1.4,Ts,7.875
+GPC,start_1.4,peak,30.62
+GPC,start_1.4,iae,57.2
+GPC,start_1.4,travel,16.75
+GPC,late,peak,35.86
+GPC,late,outside,6.24
+GPC,late,iae,465.8
+GPC,late,travel,172.5
+GPC,drive_x2,rise,3.375
+GPC,drive_x2,overshoot,13.33
+GPC,drive_x2,settle,12.38
+GPC,drive_x2,iae,15.44
+GPC,drive_x2,travel,8.005
+GPC,Ms,0.7,1.26
+GPC,Ms,1.0,1.426
+GPC,Ms,1.4,1.541
+GPC,Ms_drive_x2,value,1.669
+GPC,Ms_model,value,1.404
+GPC,Ku,value,0.1929
