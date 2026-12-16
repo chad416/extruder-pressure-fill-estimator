@@ -1,11 +1,24 @@
 ---
 title: "Model-based head-pressure control and screw-fill estimation for a cold-feed rubber extruder"
-subtitle: "Systems engineering dossier (pre-baseline draft, revision D, 23 Nov 2026)"
+subtitle: "Systems engineering dossier (pre-baseline draft, revision E, 16 Dec 2026)"
 ---
 
 # Model-based head-pressure control and screw-fill estimation for a cold-feed rubber extruder
 
-**Systems engineering dossier.** Pre-baseline draft, revision D, 23 Nov 2026.
+**Systems engineering dossier.** Pre-baseline draft, revision E, 16 Dec 2026.
+
+**What revision E changed.** The roller-die unit of §8.5 gets the two pieces a plant trial needs.
+- Tuning from a plant log: `scripts/fit_from_logs.py` reads a 1 s log export (CSV or XLSX, the
+  column names of [T1], decimal comma accepted). It fits a first-order-plus-dead-time model to
+  each hand-over without a test signal, groups batches by recipe and suggests a PI by SIMC [C9].
+  On a simulated 8-batch log (`results/logfit.md`) it recovers the steady speed within 0.5 %,
+  the revolutions to hand-over within 0.22 rev and the time constant within 7 %. The gain reads
+  19–44 % high: the hand-over is a large-signal transient, and the error makes the PI gentler.
+- A PLC block: `plc/FB_PressStartup.scl` sits in front of an existing PID_Compact V2. It
+  writes that block's setpoint, input, manual and disturbance inputs, and it passes them
+  through unchanged when disabled. In closed loop it reproduces the strategy of §8.5
+  (`results/startup_scl.md`). TIA V18 compile on an S7-1517F: `results/tia_compile_startup.txt`.
+- Decision D16.
 
 **What revision D changed.**
 - A second plant case: a batch-fed twin-screw unit with a roller die, as a public thesis
@@ -37,7 +50,9 @@ The engineering work behind it is in this repository:
 - the study script, `scripts/run_study.py`, which writes `results/study.md`;
 - the trade study, `scripts/aoa.py`, which writes `results/aoa.md`;
 - the transducer drift study, `scripts/drift_study.py`, which writes `results/drift.md`;
-- the second plant case, `scripts/tsrd_study.py`, which writes `results/tsrd.md`.
+- the second plant case, `scripts/tsrd_study.py`, which writes `results/tsrd.md`;
+- the log fit, `scripts/fit_from_logs.py --demo`, which writes `results/logfit.md`;
+- the PLC start-up check, `scripts/startup_scl_check.py`, which writes `results/startup_scl.md`.
 
 Every number in this dossier is reproduced by those scripts. Section 8.2 lists which numbers
 are **sourced** and which are **assumed**. Reading notes on the Wasson chapters used are in
@@ -995,6 +1010,7 @@ the smaller decisions. Each one is recorded here with its reason.
 | D13 | 23 Nov | F3 detection moves from the EKF innovation trend to a zero check at run-out | Tested: the innovation does not respond to offsets of ±8 bar or to a 32 bar/h ramp (`results/drift.md`). The empty, drained head is the only moment the true pressure is known without a second sensor | Keeping the untested claim; a second transducer (cost, another failure point); adding the offset as an EKF state (not observable: the same reading is explained by the filled length) |
 | D14 | 23 Nov | Add the batch-fed twin-screw roller-die unit as a second plant case, as a structural model with assumed parameters | A public thesis [T1] describes this machine for the same control problem. A structural model shows which effects exist before any data is available | Fitting the thesis figures (they are normalised); a flow simulation of the screws |
 | D15 | 23 Nov | For that unit: keep the PI and add a recipe table (integrator start value, revolutions to full) and a hold while the screws are short; no gain scheduling | Peak 26–27 → 21 bar and settling 12 → 3–4 s with two numbers per recipe; the scheduled gain made the stiffest recipe worse (`results/tsrd.md`) | Gain scheduling from an ARX fit; a new controller structure |
+| D16 | 16 Dec | For that unit: tune from routine 1 s log exports (FOPDT fit at each hand-over, SIMC PI), and put the strategy into the PLC as a block in front of the existing PID_Compact instead of replacing it | The plant already logs these columns [T1], so no test signal or production stop is needed. A block that only writes the PID_Compact inputs leaves the plant's tuning and its manual mode untouched, and switches off completely | A step test on the running line; a new controller block replacing PID_Compact; correcting the gain bias to the simulator (it would hide a model error) |
 
 ---
 

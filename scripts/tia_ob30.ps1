@@ -11,7 +11,9 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Project,
-    [string]$Version = "V18"
+    [string]$Version = "V18",
+    [string]$Sources = "plc\tia\FC_LoadParams.scl;plc\tia\LineIO_OB_DB.scl",
+    [string]$Log = "results\tia_compile_ob30.txt"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -157,7 +159,7 @@ public static class XtrOb30 {
 Add-Type -TypeDefinition $code -ReferencedAssemblies @($api, "System.Xml")
 $work = Join-Path $root "results\tia_xml"
 New-Item -ItemType Directory -Force $work | Out-Null
-$srcs = (Join-Path $root "plc\tia\FC_LoadParams.scl") + ";" + (Join-Path $root "plc\tia\LineIO_OB_DB.scl")
+$srcs = ($Sources.Split(';') | ForEach-Object { Join-Path $root $_ }) -join ';'
 $text = [XtrOb30]::Run($Project, $srcs, $work)
 $text
-$text | Out-File -Encoding utf8 (Join-Path $root "results\tia_compile_ob30.txt")
+$text | Out-File -Encoding utf8 (Join-Path $root $Log)

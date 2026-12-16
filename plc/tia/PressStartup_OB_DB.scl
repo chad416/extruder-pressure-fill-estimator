@@ -1,0 +1,158 @@
+// TIA Portal only (S7-1517F). The Python translator does not run this file: the closed loop
+// of FB_PressStartup is checked by scripts/startup_scl_check.py with a PID_Compact stand-in.
+// scripts/tia_startup.ps1 does the build:
+// 1. scripts/tia_build.ps1 -Blocks FB_PressStartup: generate ../FB_PressStartup.scl.
+// 2. scripts/tia_ob30.ps1: generate this file and make "Cyclic_Pressure" OB30 at 100 ms.
+// "StartupIO" stands in for the line's I/O mapping, "RecipeDB" for the recipe memory that
+// scripts/fit_from_logs.py fills (steady speed and revolutions to hand-over per recipe).
+// PID_Compact scaling (assumed): Output 100 % = NMax = 30 rpm. Gain 0.14 rpm/bar = 0.467 %/bar.
+
+DATA_BLOCK "RecipeDB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR
+      Active : Int := 1;   // recipe number of the running batch, 1..16
+      Valid : Array[1..16] of Bool;   // TRUE once Nss and RevFull hold values for the recipe
+      Nss : Array[1..16] of Real;   // rpm, steady speed at the setpoint
+      RevFull : Array[1..16] of Real;   // screw revolutions from the first drop to the hand-over
+      AutoLearn : Bool := FALSE;   // TRUE: write the learned values back after each start-up
+   END_VAR
+
+BEGIN
+
+END_DATA_BLOCK
+
+DATA_BLOCK "StartupIO"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      // inputs (from I/O and the line)
+      Pbar : Real;   // head pressure, bar
+      PSp : Real := 20.0;   // bar
+      Nrpm : Real;   // actual screw speed, rpm
+      BatchDrop : Bool;   // the mixer reports a drop
+      BatchMass : Real;   // kg
+      QOut : Real;   // m3/s through the rollers
+      OperatorManual : Bool;
+      OperatorSpeed : Real;   // rpm
+      StartupEnable : Bool;   // FALSE: the PID_Compact runs exactly as before
+      FfEnable : Bool;
+      LineEmptied : Bool;   // resets the material model
+      // outputs
+      NSet : Real;   // rpm, screw speed setpoint to the drive
+      Phase : Int;
+      PidState : Int;   // PID_Compact.State
+      PidError : Bool;
+      MassTotal : Real;   // kg, for the HMI
+      TimeToEmpty : Real;   // s, for the HMI
+   END_VAR
+
+BEGIN
+
+END_DATA_BLOCK
+
+FUNCTION_BLOCK "PressLoop"
+TITLE = FB_PressStartup in front of PID_Compact V2, one call per OB30 cycle
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      NMax : Real := 30.0;   // rpm at 100 % PID output
+      NMin : Real := 2.0;   // rpm
+      Gain : Real := 0.14;   // rpm/bar
+      Ti : Real := 3.5;   // s
+   END_VAR
+
+   VAR
+      iStart : "FB_PressStartup";
+      iPid : PID_Compact;
+      sInit : Bool;
+      sMode : Int := 3;   // PID_Compact.Mode is InOut: 3 = automatic
+   END_VAR
+
+   VAR_TEMP
+      tRec : Int;
+      tModeAct : Bool;
+   END_VAR
+
+
+BEGIN
+	REGION Init
+	    // first cycle: PID_Compact parameters as the plant PI (tuned by hand, not by its own tuning);
+	    // PID_Compact checks them when ModeActivate switches it to Mode 3
+	    #tModeAct := FALSE;
+	    IF NOT #sInit THEN
+	        #iPid.Config.InputPerOn := FALSE;
+	        #iPid.Config.InputUpperLimit := 400.0;
+	        #iPid.Config.InputLowerLimit := -10.0;
+	        #iPid.Config.OutputUpperLimit := 100.0;
+	        #iPid.Config.OutputLowerLimit := 100.0 * #NMin / #NMax;
+	        #iPid.Retain.CtrlParams.Gain := 100.0 * #Gain / #NMax;
+	        #iPid.Retain.CtrlParams.Ti := #Ti;
+	        #iPid.Retain.CtrlParams.Td := 0.0;
+	        #iPid.Retain.CtrlParams.Cycle := 0.1;
+	        #tModeAct := TRUE;
+	        #sInit := TRUE;
+	    END_IF;
+	END_REGION
+
+	REGION Startup
+	    #tRec := LIMIT(MN := 1, IN := "RecipeDB".Active, MX := 16);
+	    #iStart(Enable := "StartupIO".StartupEnable,
+	            Reset := "StartupIO".LineEmptied,
+	            PressAct := "StartupIO".Pbar,
+	            PressSP := "StartupIO".PSp,
+	            RevAct := "StartupIO".Nrpm,
+	            ManualEnableIn := "StartupIO".OperatorManual,
+	            ManualValueIn := "StartupIO".OperatorSpeed,
+	            BatchDrop := "StartupIO".BatchDrop,
+	            BatchMass := "StartupIO".BatchMass,
+	            QOut := "StartupIO".QOut,
+	            RecValid := "RecipeDB".Valid[#tRec],
+	            RecNss := "RecipeDB".Nss[#tRec],
+	            RecRevFull := "RecipeDB".RevFull[#tRec],
+	            UseFf := "StartupIO".FfEnable,
+	            Gain := #Gain,
+	            NMin := #NMin,
+	            NMax := #NMax);
+	    IF "RecipeDB".AutoLearn AND #iStart.LearnDone AND NOT "RecipeDB".Valid[#tRec] THEN
+	        "RecipeDB".Nss[#tRec] := #iStart.NssLearned;
+	        "RecipeDB".RevFull[#tRec] := #iStart.RevFullLearned;
+	        "RecipeDB".Valid[#tRec] := TRUE;
+	    END_IF;
+	END_REGION
+
+	REGION Pid
+	    #iPid(Setpoint := #iStart.PidSetpoint,
+	          Input := #iStart.PidInput,
+	          Disturbance := 100.0 * #iStart.PidDisturbance / #NMax,
+	          ManualEnable := #iStart.PidManualEnable,
+	          ManualValue := 100.0 * #iStart.PidManualValue / #NMax,
+	          Mode := #sMode,
+	          ModeActivate := #tModeAct);
+	    "StartupIO".NSet := #NMax * #iPid.Output / 100.0;
+	    "StartupIO".Phase := #iStart.Phase;
+	    "StartupIO".PidState := #iPid.State;
+	    "StartupIO".PidError := #iPid.Error;
+	    "StartupIO".MassTotal := #iStart.MassTotal;
+	    "StartupIO".TimeToEmpty := #iStart.TimeToEmpty;
+	END_REGION
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "iPressLoop"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+"PressLoop"
+
+BEGIN
+
+END_DATA_BLOCK
+
+ORGANIZATION_BLOCK "Cyclic_Pressure"
+TITLE = Start-up block and PID_Compact, every 100 ms
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+
+BEGIN
+	"iPressLoop"();
+END_ORGANIZATION_BLOCK

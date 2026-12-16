@@ -10,11 +10,15 @@
           FB_PressureSupervisor on an S7-1513 (6ES7 513-1AL02-0AB0), compiled. The compile
           messages are printed and written to results\tia_compile.txt. FC_LoadParams, the
           DBs and OB30 from plc\tia\ are added by scripts\tia_ob30.ps1.
+  -Blocks / -Cpu / -Log select other FBs, another CPU and another log file
+  (scripts\tia_startup.ps1 uses them for FB_PressStartup on an S7-1517F).
 #>
 param(
     [string]$OutDir = "C:\TIA_xtrude",
     [string]$Version = "V18",
-    [string]$Cpu = "OrderNumber:6ES7 513-1AL02-0AB0/V2.9"
+    [string]$Cpu = "OrderNumber:6ES7 513-1AL02-0AB0/V2.9",
+    [string]$Blocks = "FB_PressurePID,FB_PressureRST,FB_FillEKF,FB_PressureSupervisor",
+    [string]$Log = "results\tia_compile.txt"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -38,7 +42,7 @@ public static class XtrBuild {
         sb.AppendLine(new string(' ', 2 * depth) + m.State + "  " + m.Path + "  " + m.Description);
         foreach (var c in m.Messages) Walk(c, sb, depth + 1);
     }
-    public static string Run(string outDir, string plcDir, string cpu) {
+    public static string Run(string outDir, string plcDir, string cpu, string blocks) {
         var sb = new StringBuilder();
         using (var tia = new TiaPortal(TiaPortalMode.WithoutUserInterface)) {
             var dir = new DirectoryInfo(outDir);
@@ -50,7 +54,7 @@ public static class XtrBuild {
                 if (sc != null && sc.Software is PlcSoftware) { plc = (PlcSoftware)sc.Software; break; }
             }
             if (plc == null) throw new Exception("no PLC software in " + cpu);
-            foreach (var name in new[] { "FB_PressurePID", "FB_PressureRST", "FB_FillEKF", "FB_PressureSupervisor" }) {
+            foreach (var name in blocks.Split(',')) {
                 var src = plc.ExternalSourceGroup.ExternalSources.CreateFromFile(
                     name, Path.Combine(plcDir, name + ".scl"));
                 try {
@@ -95,6 +99,6 @@ $portal = "C:\Program Files\Siemens\Automation\Portal $Version"
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 [void][System.Reflection.Assembly]::LoadFrom($api)
 Add-Type -TypeDefinition $code -ReferencedAssemblies $api
-$text = [XtrBuild]::Run($OutDir, (Join-Path $root "plc"), $Cpu)
+$text = [XtrBuild]::Run($OutDir, (Join-Path $root "plc"), $Cpu, $Blocks)
 $text
-$text | Out-File -Encoding utf8 (Join-Path $root "results\tia_compile.txt")
+$text | Out-File -Encoding utf8 (Join-Path $root $Log)

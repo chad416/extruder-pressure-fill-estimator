@@ -1,0 +1,299 @@
+FUNCTION_BLOCK "FB_PressStartup"
+TITLE = Start-up and late-batch handling in front of an existing PID_Compact (batch-fed roller-die unit)
+{ S7_Optimized_Access := 'TRUE' }
+AUTHOR : chad416
+VERSION : 0.5
+//  Call every CycleTime seconds from the same cyclic interrupt OB as the PID_Compact it
+//  feeds, BEFORE that PID_Compact. This block does not control anything itself: it writes
+//  the inputs Setpoint, Input, ManualEnable, ManualValue and Disturbance of the existing
+//  PID_Compact (V2, automatic mode, Mode = 3) and leaves its tuning alone.
+//
+//  Enable = FALSE: every Pid* output passes the plant's own signals through
+//  (PressSP, PressAct, ManualEnableIn, ManualValueIn, Disturbance 0). The existing PI then
+//  runs exactly as before, and Phase = 0.
+//
+//  Enable = TRUE, strategy of results/tsrd.md (v0.4.0):
+//    Phase 1  filling: first batch drop (BatchDrop rising edge) -> manual at NFill rpm.
+//    Phase 2  pre-position (UseRevCount): RevFullLead revolutions before the remembered
+//             revolution count of the recipe, the speed goes to the remembered steady speed.
+//    Phase 3  PI: the reading passes PThr -> hand-over. With UsePreload the manual value of
+//             the hand-over cycle is RecNss + PreloadPFrac Gain (PressSP - PressAct); the
+//             bumpless manual->automatic switch of PID_Compact then starts its integral near
+//             RecNss. PreloadPFrac = 1 would put the integral exactly at RecNss, but PID_Compact
+//             has no output rate limit, its integral does not see the drive ramp, and the
+//             pressure overshot to about 22 bar on the simulator; 0.7 gave the settling of the
+//             Python strategy (results/startup_scl.md). Set on the simulator, assumed values.
+//    Phase 4  hold: the material model says the screws are starved (late batch). The PI
+//             sees Setpoint = Input (zero error): its integral holds instead of winding up.
+//             With UseFf a feedforward from the tip fill keeps the delivery constant.
+//  ManualEnableIn = TRUE (operator manual) always wins and passes ManualValueIn.
+//
+//  Material model (topic 3): batch weights in, roller-die throughput out, the screws as a
+//  register of NCELLS fills moved on by the revolutions. Same equations as
+//  xtrude.tsrd_sim.MaterialModel; tests/test_startup_scl.py runs this source in closed loop.
+//  Learning: revolutions at the hand-over and the mean speed 40-80 s after it (within
+//  +-10 % of the setpoint) are offered as RevFullLearned / NssLearned for the recipe DB.
+   VAR_INPUT
+      Enable : Bool;   // FALSE: pass-through, the existing PI is untouched
+      Reset : Bool;   // TRUE: back to phase 0 and an empty material model (line emptied)
+      PressAct : Real;   // bar, head pressure as the PLC reads it
+      PressSP : Real;   // bar, setpoint
+      RevAct : Real;   // rpm, actual screw speed
+      ManualEnableIn : Bool;   // operator manual for the PID_Compact
+      ManualValueIn : Real;   // rpm
+      BatchDrop : Bool;   // rising edge: a batch fell into the hopper
+      BatchMass : Real;   // kg, from the mixer scale
+      QOut : Real;   // m3/s leaving the rollers (roller speed x sheet section, or a belt scale)
+      RecValid : Bool;   // the recipe DB holds RecNss and RecRevFull for this recipe
+      RecNss : Real;   // rpm, steady speed of the recipe at the setpoint
+      RecRevFull : Real;   // screw revolutions from the first drop to the hand-over
+      UsePreload : Bool := TRUE;
+      UseRevCount : Bool := TRUE;
+      UseFf : Bool := FALSE;
+      PreloadPFrac : Real := 0.7;   // share of the P term added to RecNss at the hand-over (see header)
+      Gain : Real := 0.14;   // rpm/bar, the PID_Compact gain (Retain.CtrlParams.Gain, scaled)
+      NFill : Real := 16.0;   // rpm while filling
+      NMin : Real := 2.0;   // rpm
+      NMax : Real := 30.0;   // rpm
+      PThr : Real := 3.0;   // bar, hand-over threshold
+      RevFullLead : Real := 0.9;   // revolutions before RecRevFull at which phase 2 starts
+      FfDelay : Real := 30.0;   // s after the hand-over before feedforward and hold are armed
+      StarveFill : Real := 0.6;   // tip fill / EpsMax below which the PI is held
+      FfMax : Real := 1.6;   // largest feedforward speed relative to the reference speed
+      Rho : Real := 1150.0;   // kg/m3
+      VRev : Real := 0.0107;   // m3 per revolution at full fill (both screws)
+      VScrew : Real := 0.06;   // m3 conveying volume
+      VCh : Real := 0.04;   // m3 chamber
+      EpsMax : Real := 0.62;   // intake fill from a well-filled hopper
+      MC : Real := 25.0;   // kg, intake curve: starves below about 2 MC
+      QCal : Real := 1.0;   // throughput calibration factor
+      CycleTime : Real := 0.1;   // s
+   END_VAR
+
+   VAR_OUTPUT
+      PidSetpoint : Real;   // -> PID_Compact.Setpoint
+      PidInput : Real;   // -> PID_Compact.Input
+      PidManualEnable : Bool;   // -> PID_Compact.ManualEnable
+      PidManualValue : Real;   // -> PID_Compact.ManualValue
+      PidDisturbance : Real;   // -> PID_Compact.Disturbance (feedforward, rpm)
+      Phase : Int;   // 0 pass-through/idle, 1 filling, 2 pre-position, 3 PI, 4 PI held
+      Revs : Real;   // revolutions since the first drop
+      MassTotal : Real;   // kg in hopper, screws and chamber
+      MassScrews : Real;   // kg
+      MassHopper : Real;   // kg
+      TipFillRel : Real;   // fill at the screw tips / EpsMax
+      TimeToEmpty : Real;   // s at the present throughput
+      RevFullLearned : Real;   // revolutions at the last hand-over
+      NssLearned : Real;   // rpm, mean speed 40-80 s after the last hand-over
+      LearnDone : Bool;   // both learned values are fresh
+   END_VAR
+
+   VAR
+      sF : Array[1..10] of Real;   // fill of each screw cell
+      sMIn : Real;
+      sMOut : Real;
+      sVCh : Real;
+      sRevs : Real;
+      sPhase : Int;
+      sDropPrev : Bool;
+      sTHo : Real;   // s since the hand-over
+      sFfRef : Real;
+      sFfRefSet : Bool;
+      sNssSum : Real;
+      sNssCnt : Real;
+      sLearnDone : Bool;
+   END_VAR
+
+   VAR_TEMP
+      i : Int;
+      tDv : Real;
+      tN : Real;
+      tVTurn : Real;
+      tMScrews : Real;
+      tMHop : Real;
+      tEps : Real;
+      tVIn : Real;
+      tCfl : Real;
+      tVDel : Real;
+      tSum : Real;
+      tRel : Real;
+      tNRef : Real;
+      tNFf : Real;
+      tStarved : Bool;
+      tU : Real;
+      tManual : Bool;
+   END_VAR
+
+
+BEGIN
+	REGION Reset
+	    IF #Reset THEN
+	        FOR #i := 1 TO 10 DO
+	            #sF[#i] := 0.0;
+	        END_FOR;
+	        #sMIn := 0.0;
+	        #sMOut := 0.0;
+	        #sVCh := 0.0;
+	        #sRevs := 0.0;
+	        #sPhase := 0;
+	        #sTHo := 0.0;
+	        #sFfRef := 0.0;
+	        #sFfRefSet := FALSE;
+	        #sNssSum := 0.0;
+	        #sNssCnt := 0.0;
+	        #sLearnDone := FALSE;
+	    END_IF;
+	END_REGION
+
+	REGION MaterialModel
+	    // batch drop: rising edge adds the batch weight
+	    IF #BatchDrop AND NOT #sDropPrev THEN
+	        #sMIn := #sMIn + #BatchMass;
+	    END_IF;
+	    #sDropPrev := #BatchDrop;
+	    #tDv := #VScrew / 10.0;
+	    #tN := #RevAct / 60.0;   // rev/s
+	    IF #sMIn > 0.0 THEN
+	        #sRevs := #sRevs + #tN * #CycleTime;
+	    END_IF;
+	    #sMOut := #sMOut + #Rho * #QOut * #QCal * #CycleTime;
+	    #tVTurn := #VRev * #tN * #CycleTime;
+	    #tSum := 0.0;
+	    FOR #i := 1 TO 10 DO
+	        #tSum := #tSum + #sF[#i];
+	    END_FOR;
+	    #tMScrews := #Rho * #tDv * #tSum;
+	    #tMHop := MAX(IN1 := #sMIn - #sMOut, IN2 := 0.0) - #tMScrews - #Rho * #sVCh;
+	    #tMHop := MAX(IN1 := #tMHop, IN2 := 0.0);
+	    #tEps := #EpsMax * (1.0 - EXP(-#tMHop / #MC));
+	    #tVIn := MIN(IN1 := #tVTurn * #tEps, IN2 := #tMHop / #Rho);
+	    #tCfl := MIN(IN1 := #tVTurn / #tDv, IN2 := 1.0);
+	    #tVDel := #tCfl * #sF[10] * #tDv;
+	    // upwind transport, last cell first so each cell sees its neighbour's old fill
+	    FOR #i := 0 TO 8 DO
+	        #sF[10 - #i] := #sF[10 - #i] - #tCfl * (#sF[10 - #i] - #sF[9 - #i]);
+	    END_FOR;
+	    #sF[1] := #sF[1] - #tCfl * #sF[1] + #tVIn / #tDv;
+	    #sVCh := LIMIT(MN := 0.0, IN := #sVCh + #tVDel - #QOut * #QCal * #CycleTime, MX := #VCh);
+	    IF #PressAct > #PThr THEN
+	        #sVCh := #VCh;   // pressure: the chamber is full whatever the balance says
+	    END_IF;
+	    #tSum := 0.0;
+	    FOR #i := 1 TO 10 DO
+	        #tSum := #tSum + #sF[#i];
+	    END_FOR;
+	    #MassScrews := #Rho * #tDv * #tSum;
+	    #MassTotal := MAX(IN1 := #sMIn - #sMOut, IN2 := 0.0);
+	    #MassHopper := MAX(IN1 := #MassTotal - #MassScrews - #Rho * #sVCh, IN2 := 0.0);
+	    #TipFillRel := #sF[10] / #EpsMax;
+	    #TimeToEmpty := (#MassHopper + #MassScrews) / MAX(IN1 := #Rho * #QOut * #QCal, IN2 := 1.0E-9);
+	    #Revs := #sRevs;
+	END_REGION
+
+	REGION PassThrough
+	    IF NOT #Enable THEN
+	        #sPhase := 0;
+	        #PidSetpoint := #PressSP;
+	        #PidInput := #PressAct;
+	        #PidManualEnable := #ManualEnableIn;
+	        #PidManualValue := #ManualValueIn;
+	        #PidDisturbance := 0.0;
+	        #Phase := 0;
+	        #LearnDone := #sLearnDone;
+	        RETURN;
+	    END_IF;
+	END_REGION
+
+	REGION Sequence
+	    #tU := #NMin;
+	    #tManual := TRUE;
+	    #tStarved := FALSE;
+	    #PidDisturbance := 0.0;
+	    IF #sPhase = 0 THEN
+	        IF #sMIn > 0.0 THEN
+	            #sPhase := 1;   // first drop: start filling
+	        END_IF;
+	    END_IF;
+	    IF #sPhase = 1 THEN
+	        #tU := #NFill;
+	        IF #UseRevCount AND #RecValid AND #sRevs >= #RecRevFull - #RevFullLead THEN
+	            #sPhase := 2;
+	        ELSIF #PressAct > #PThr THEN
+	            #sPhase := 3;
+	            #sTHo := 0.0;
+	            #RevFullLearned := #sRevs;
+	            #sLearnDone := FALSE;
+	            #sNssSum := 0.0;
+	            #sNssCnt := 0.0;
+	            #sFfRefSet := FALSE;
+	            IF #UsePreload AND #RecValid THEN
+	                #tU := #RecNss + #PreloadPFrac * #Gain * (#PressSP - #PressAct);
+	            ELSE
+	                #tU := #NFill;   // bumpless from the filling speed
+	            END_IF;
+	        END_IF;
+	    ELSIF #sPhase = 2 THEN
+	        #tU := #RecNss;   // the drive ramp limits how fast this is reached
+	        IF #PressAct > #PThr THEN
+	            #sPhase := 3;
+	            #sTHo := 0.0;
+	            #RevFullLearned := #sRevs;
+	            #sLearnDone := FALSE;
+	            #sNssSum := 0.0;
+	            #sNssCnt := 0.0;
+	            #sFfRefSet := FALSE;
+	            #tU := #RecNss + #PreloadPFrac * #Gain * (#PressSP - #PressAct);
+	        END_IF;
+	    ELSIF #sPhase >= 3 THEN
+	        // the hand-over cycle above still runs in manual; from the next cycle on the PI runs
+	        #tManual := FALSE;
+	        #sTHo := #sTHo + #CycleTime;
+	        IF #UseFf AND #sTHo > #FfDelay THEN
+	            #tRel := #TipFillRel;
+	            IF #RecValid THEN
+	                #tNRef := #RecNss;
+	            ELSE
+	                #tNRef := #RevAct;
+	            END_IF;
+	            #tNFf := #tNRef * MIN(IN1 := 1.0 / MAX(IN1 := #tRel, IN2 := 0.001), IN2 := #FfMax);
+	            IF NOT #sFfRefSet THEN
+	                #sFfRef := #tNFf;
+	                #sFfRefSet := TRUE;
+	            END_IF;
+	            #PidDisturbance := #tNFf - #sFfRef;
+	            #tStarved := #tRel < #StarveFill;
+	        END_IF;
+	        IF #tStarved THEN
+	            #sPhase := 4;
+	        ELSE
+	            #sPhase := 3;
+	        END_IF;
+	        // learning window 40-80 s after the hand-over, inside +-10 % of the setpoint
+	        IF #sTHo >= 40.0 AND #sTHo <= 80.0 AND ABS(#PressAct - #PressSP) < 0.1 * #PressSP THEN
+	            #sNssSum := #sNssSum + #RevAct;
+	            #sNssCnt := #sNssCnt + 1.0;
+	        END_IF;
+	        IF #sTHo > 80.0 AND NOT #sLearnDone AND #sNssCnt > 0.0 THEN
+	            #NssLearned := #sNssSum / #sNssCnt;
+	            #sLearnDone := TRUE;
+	        END_IF;
+	    END_IF;
+	END_REGION
+
+	REGION Outputs
+	    #PidSetpoint := #PressSP;
+	    #PidInput := #PressAct;
+	    IF #tStarved THEN
+	        #PidSetpoint := #PressAct;   // zero error: the integral holds
+	    END_IF;
+	    #PidManualEnable := #tManual OR #ManualEnableIn;
+	    IF #ManualEnableIn THEN
+	        #PidManualValue := #ManualValueIn;
+	    ELSE
+	        #PidManualValue := LIMIT(MN := #NMin, IN := #tU, MX := #NMax);
+	    END_IF;
+	    #PidDisturbance := LIMIT(MN := -#NMax, IN := #PidDisturbance, MX := #NMax);
+	    #Phase := #sPhase;
+	    #LearnDone := #sLearnDone;
+	END_REGION
+END_FUNCTION_BLOCK

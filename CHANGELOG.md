@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0 (16 Dec 2026)
+
+- **Tuning from a log export:** `src/xtrude/logfit.py` and `scripts/fit_from_logs.py` read a
+  1 s plant log (CSV with `;` or `,`, decimal comma, or XLSX; columns Time, PressAct, PressSP,
+  RevAct, CalAct, BatchNum, optional Recipe). Per batch they find the start-up and the
+  hand-over and fit a first-order-plus-dead-time model from closed-loop data only. Batches are
+  grouped by recipe, and a SIMC PI is suggested per recipe [C9].
+  - Demo on a simulated 8-batch log with 3 viscosity factors (`results/logfit.md`): steady speed
+    within 0.5 %, revolutions to hand-over within 0.22 rev, time constant within 7 %; the gain
+    reads 19–44 % high (reported, not corrected).
+- **PLC block `plc/FB_PressStartup.scl`:** recipe pre-position, revolution count, bumpless
+  hand-over, hold and feedforward on a late batch, and a material model. It writes the inputs
+  of an existing PID_Compact V2 and passes them through unchanged when disabled.
+  - Closed loop through the SCL translator (`scripts/startup_scl_check.py`,
+    `results/startup_scl.md`): start-up 3.0–3.9 s vs 2.9–3.8 s for the Python strategy.
+  - TIA V18 build for an S7-1517F with a PID_Compact multi-instance and a recipe DB
+    (`plc/tia/PressStartup_OB_DB.scl`, `scripts/tia_startup.ps1`): `results/tia_compile_startup.txt`.
+  - `scripts/tia_build.ps1` and `scripts/tia_ob30.ps1` take `-Blocks`, `-Sources` and `-Log`;
+    the defaults build v0.4.0 unchanged.
+- **README:** a short version for the roller-die unit and `docs/img/hero_startup.png`
+  (`scripts/hero_startup.py`).
+- **Dossier revision E** and decision D16.
+- **Tests:** `tests/test_logfit.py` (5) and `tests/test_startup_scl.py` (4).
+
 ## 0.4.0 (23 Nov 2026)
 
 - **Second plant case:** `xtrude.tsrd` models a batch-fed twin-screw unit with a roller die

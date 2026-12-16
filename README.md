@@ -1,5 +1,19 @@
 # extruder-pressure-fill-estimator
 
+## Batch-fed roller-die unit: the short version
+
+Simulation of the twin-screw roller-die unit a public thesis describes [T1]. Every parameter is assumed, and every number below comes from the results file named in that line.
+
+1. **Start-up** (viscosity factor 1.0, 8 runs): the plain PI settles in 12.2 s with a 26.4 bar peak. With a recipe preload and a revolution count it settles in 3.0 s with a 21.2 bar peak ([results/tsrd.md](results/tsrd.md), section B).
+2. **Late batch** (same recipe): the worst pressure peak falls from 78.5 to 36.3 bar, and time outside ±10 % from 15.5 % to 4.3 %, with a hold plus feedforward from the material model ([results/tsrd.md](results/tsrd.md), section C).
+3. **Material left in the screws**: the screw register stays within 3.9 kg RMSE with the model errors of that section (intake fill −5 %, intake curve +20 %, screw volume +3 %, throughput calibration +2 %). The plain mass balance ends 31.1 kg off after eight batches ([results/tsrd.md](results/tsrd.md), section D).
+4. **Tuning from a log export, no test signal**: from a 1 s log of 8 batches, the steady speed per recipe comes back within 0.5 %, the revolutions to hand-over within 0.22 rev and the time constant within 7 %. The fitted gain reads 19–44 % high, which errs towards a gentler PI ([results/logfit.md](results/logfit.md), `scripts/fit_from_logs.py`).
+5. **PLC block**: `plc/FB_PressStartup.scl` sits in front of an existing PID_Compact. In closed loop it settles in 3.2 s versus 3.0 s for the Python strategy, with a peak of 20.8 versus 21.2 bar ([results/startup_scl.md](results/startup_scl.md)). TIA V18 compile on an S7-1517F with a PID_Compact V2 multi-instance in OB30: 0 errors, 0 warnings (compile only, nothing downloaded; [results/tia_compile_startup.txt](results/tia_compile_startup.txt)).
+
+![Start-up: plain PI against PI + recipe preload + revolution count](docs/img/hero_startup.png)
+
+---
+
 This project controls the pressure in front of the outlet pump of a **cold-feed rubber extruder** using a model, and it estimates **how much compound is left in the screw**. Both run as Siemens **SCL** blocks compiled in TIA Portal V18, and the work is laid out as a systems-engineering dossier that follows Wasson's spine.
 
 - **Read first:** [DOSSIER.md](DOSSIER.md) ([PDF](docs/DOSSIER.pdf)). It covers the need, ConOps, modes, requirements, architecture, interfaces, budgets, M&S, FMEA, trade study and V&V plan.
@@ -158,11 +172,16 @@ python scripts/run_study.py         # about an hour on a laptop; stages are cach
 python scripts/aoa.py
 python scripts/drift_study.py       # about 2 minutes
 python scripts/tsrd_study.py        # about 3 minutes (--quick: 2 seeds, 40 s)
+python scripts/fit_from_logs.py --demo          # log fit on a simulated 8-batch log
+python scripts/fit_from_logs.py plant_log.csv   # the same on a real 1 s export
+python scripts/startup_scl_check.py # PLC block in closed loop, about 3 minutes
+python scripts/hero_startup.py
 ```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\tia_build.ps1 -OutDir C:\TIA_xtrude
 powershell -ExecutionPolicy Bypass -File scripts\tia_ob30.ps1  -Project <path.ap18>
+powershell -ExecutionPolicy Bypass -File scripts\tia_startup.ps1   # FB_PressStartup + PID_Compact on an S7-1517F
 powershell -ExecutionPolicy Bypass -File scripts\tia_screenshot.ps1 -Project <path.ap18> -Block FB_PressureRST -Out docs\img\tia_FB_PressureRST.png
 ```
 
